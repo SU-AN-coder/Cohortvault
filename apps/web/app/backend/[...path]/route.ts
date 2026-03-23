@@ -51,10 +51,13 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
 
   try {
     const targetUrl = buildTargetUrl(path, request);
+    const requestBody =
+      request.method === "GET" || request.method === "HEAD" ? undefined : await request.arrayBuffer();
+
     const response = await fetch(targetUrl, {
       method: request.method,
       headers: filterRequestHeaders(request),
-      body: request.method === "GET" || request.method === "HEAD" ? undefined : request.body,
+      body: requestBody,
       redirect: "manual",
       cache: "no-store",
     });
