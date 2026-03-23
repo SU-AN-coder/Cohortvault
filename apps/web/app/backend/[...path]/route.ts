@@ -2,7 +2,9 @@ import { NextRequest } from "next/server";
 
 const API_PROXY_TARGET = process.env.COHORTVAULT_API_PROXY_TARGET?.replace(/\/$/, "");
 const HOP_BY_HOP_HEADERS = new Set([
+  "accept-encoding",
   "connection",
+  "content-encoding",
   "content-length",
   "host",
   "keep-alive",
