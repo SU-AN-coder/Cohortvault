@@ -17,3 +17,4 @@ __pycache__
 apps/api/data/uploads/*
 !apps/api/data/uploads/.gitkeep
 apps/api/data/*.sqlite3
+.codex-logs/

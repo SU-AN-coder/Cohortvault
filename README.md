@@ -1,69 +1,84 @@
 # CohortVault
 
-CohortVault is a privacy-preserving research collaboration workspace for the Shape Rotator hackathon. The current branch is a runnable submission build, not just a blueprint.
+CohortVault is a full-stack workspace for running AI workflows over sensitive documents with explicit access control, delegated secret usage, signed execution receipts, and review-safe artifacts.
 
-## What Works Now
+Originally built as a hackathon submission, the current repository is a runnable monorepo with a real Next.js frontend, FastAPI backend, Postgres persistence, and a polling worker for ingestion.
 
-The main product path is live under `/workspaces/[workspaceId]/*` and the current implementation covers:
+## Current Status
 
-1. Cookie-backed demo session switching between `owner`, `builder`, and `reviewer`
-2. Persistent Postgres storage for `workspaces`, `documents`, `runs`, `receipts`, `secrets`, `audit_events`, and `jobs`
-3. File upload to local storage plus queued ingestion jobs
-4. Worker-driven chunking and indexing into persistent `document_chunks` with OpenAI embeddings on the main path and zero-vector fallback during local bootstrap when embedding calls are unavailable
-5. Secure Run with OpenAI chat completions, pgvector-backed retrieval, output filtering, signed receipt v1 persistence, and secret revocation failure
-6. Member invite and role update actions
-7. Document delete and reindex actions
-8. Reviewer artifact page by `runId`, with run sources re-redacted for the current viewer and full-mode outputs restricted to the run creator or workspace owner
-9. Postgres connection pooling plus workspace cleanup support for repeatable smoke tests against a reachable Postgres instance
+The main product path lives under `/workspaces/[workspaceId]/*`.
 
-## Honest MVP Boundaries
+Verified on `2026-03-23`:
 
-- Auth is still a demo session cookie, not Supabase or Clerk
-- Retrieval uses OpenAI embeddings plus pgvector in the normal path; local bootstrap falls back to zero vectors when embedding calls are unavailable
-- Secret metadata is always persisted, but actual `secretValue` encryption only happens when `COHORTVAULT_API_SECRET_ENCRYPTION_KEY` is configured
-- Receipts are signed receipt v1 records with explicit provider metadata. The default provider is `lightweight signed runtime`; an optional `tee-provider stub` path is available for TEE-ready demos, but neither path emits a real SGX/Nitro/dstack quote
-- A real secret broker, KMS, capability tokens, and TEE adapter are still future work
-- Smoke tests require live Postgres; if `COHORTVAULT_API_OPENAI_API_KEY` is absent they patch chat and embedding calls with stubs. API tests still require a reachable Postgres instance even though they stub model calls
+- `pnpm --filter @cohortvault/web build` passed
+- `python -m pytest apps/api/tests -v` passed with `24 passed in 10m 05s`
+- `python scripts/smoke_test.py` passed end to end in `80.22s`
+- smoke test used patched LLM calls because `COHORTVAULT_API_OPENAI_API_KEY` was not configured in the environment
 
-## What It Proves Now
+## Product Overview
 
-- The signed receipt payload was produced by the CohortVault server and has not been tampered with after persistence
-- The recorded provider type, runtime metadata, policy digest, and source scope were bound into the signed receipt payload
-- Viewer-side redaction, workspace RBAC, retrieval, audit, and receipt persistence are wired together end to end
+What works today:
 
-## What It Does Not Prove Yet
+- demo session switching between `owner`, `builder`, and `reviewer`
+- persistent Postgres storage for workspaces, documents, runs, receipts, secrets, audit events, and jobs
+- file upload to local storage plus queued ingestion jobs
+- worker-driven chunking and indexing into `document_chunks`
+- Secure Run with retrieval, output modes, receipt generation, and secret revocation enforcement
+- member invite and role update actions
+- reviewer artifact pages with viewer-specific re-redaction
+- signed receipt verification and source-scope persistence
+- cleanup and repeatable smoke-test support for generated demo workspaces
 
-- It does not prove enclave execution, confidential compute, or remote attestation
-- It does not prove SGX, Nitro Enclaves, dstack, or any other hardware-backed runtime identity
-- It does not produce a quote, measurement, PCR set, or any other field that could be mistaken for a real TEE evidence package
-- If `tee-provider stub` is selected, the UI only shows a TEE-ready provider slot, not a completed provider integration
+The strongest end-to-end demo path is:
 
-## Submission Architecture
+1. sign in as `owner`
+2. upload or open documents
+3. issue and use a delegated secret
+4. run Secure Run as `builder`
+5. inspect the receipt and persisted artifact
+6. switch to `reviewer` and confirm the artifact is re-redacted
+7. revoke the secret and show the next dependent run is denied
+
+## Architecture
 
 ```mermaid
 flowchart LR
     Browser["Next.js web app"] --> API["FastAPI API"]
-    Browser --> Session["Session cookie / actor switch"]
+    Browser --> Session["Demo session cookie"]
     API --> Postgres["Postgres + pgvector"]
     API --> Uploads["Local file storage"]
     API --> Jobs["jobs table"]
-    API --> Chat["OpenAI chat API"]
+    API --> LLM["OpenAI chat + embeddings"]
     Worker["Python worker"] --> Jobs
     Worker --> Uploads
     Worker --> Postgres
-    Worker --> Embed["OpenAI embeddings API"]
 ```
 
-For a standalone diagram file, see [ARCHITECTURE_DIAGRAM.md](C:\Users\28119\Desktop\cc\cohortvault\docs\ARCHITECTURE_DIAGRAM.md).
+## What It Proves Today
 
-## Repo Layout
+- the persisted receipt payload was produced by the application and can be signature-verified
+- runtime metadata, provider metadata, source scope, and policy hash are bound into the stored receipt
+- access control, retrieval, audit logging, and viewer-side redaction are wired together end to end
+- delegated secret usage can be granted, consumed, revoked, and later denied
+
+## Current Boundaries
+
+- auth is still demo-session based, not a full user identity system
+- uploads default to local disk storage; object storage is not implemented yet
+- live Secure Run responses require `COHORTVAULT_API_OPENAI_API_KEY`
+- receipt generation is application-level signed evidence, not hardware-backed attestation
+- `tee-provider stub` is a TEE-ready adapter slot, not a real SGX/Nitro/dstack integration
+
+In short: the project is `TEE-ready`, not `TEE-backed`.
+
+## Repository Layout
 
 ```text
 cohortvault/
   apps/
-    web/
-    api/
-    worker/
+    web/       Next.js frontend
+    api/       FastAPI service
+    worker/    polling ingestion worker
   packages/
     ui/
     config/
@@ -82,24 +97,20 @@ cohortvault/
     PRD.md
     ARCHITECTURE.md
     PAGES.md
-    SUBMISSION_TEMPLATE.md
     DEMO_SCRIPT.md
     SCREENSHOT_SHOTLIST.md
+    SUBMISSION_TEMPLATE.md
     SUBMISSION_COPY.md
-    ARCHITECTURE_DIAGRAM.md
-    HUMAN_TASKS.md
-  .env.example
-  README.md
 ```
 
 ## Local Setup
 
 ### Prerequisites
 
-- Node.js 22+
-- pnpm 10+
-- Python 3.11+
-- Postgres 16+ with `pgvector`, or the provided docker compose stack
+- Node.js `22+`
+- pnpm `10+`
+- Python `3.11+`
+- Postgres `16+` with `pgvector`, or the provided Docker stack
 
 ### Install
 
@@ -110,23 +121,25 @@ python -m pip install --user -e apps/api
 
 ### Configure
 
-The repo now reads local env files from both the repo root and `apps/api/` for convenience. Keep the API pointed at your Postgres instance:
+Start from [`.env.example`](./.env.example) and set at least:
 
 ```bash
+NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
+COHORTVAULT_API_WEB_ORIGIN=http://localhost:3000
 COHORTVAULT_API_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/cohortvault
-COHORTVAULT_API_DATABASE_POOL_MIN_SIZE=1
-COHORTVAULT_API_DATABASE_POOL_MAX_SIZE=6
-COHORTVAULT_API_OPENAI_API_KEY=...
-# Optional override for the receipt runtime label and signing key used by signed receipt v1
-COHORTVAULT_API_RECEIPT_RUNTIME_ID=cv-runtime-dev-01
-COHORTVAULT_API_RECEIPT_SIGNING_KEY=...
-# Provider selector for the receipt metadata surface:
-# mock-signed-receipt-v1 -> lightweight signed runtime
-# tee-provider-stub      -> tee-ready provider slot with no real quote
+COHORTVAULT_API_OPENAI_API_KEY=
 COHORTVAULT_API_ATTESTATION_ADAPTER=mock-signed-receipt-v1
-# Optional but required if you want secret values encrypted at rest
-COHORTVAULT_API_SECRET_ENCRYPTION_KEY=...
+COHORTVAULT_API_RECEIPT_RUNTIME_ID=cv-runtime-dev-01
+COHORTVAULT_API_RECEIPT_SIGNING_KEY=cohortvault-dev-receipt-signing-key
+COHORTVAULT_API_CAPABILITY_SIGNING_KEY=cohortvault-dev-capability-key
+COHORTVAULT_API_SECRET_ENCRYPTION_KEY=
 ```
+
+Notes:
+
+- without `COHORTVAULT_API_OPENAI_API_KEY`, local smoke tests still run, but live chat and embedding calls are patched or unavailable depending on the path
+- without `COHORTVAULT_API_SECRET_ENCRYPTION_KEY`, secrets can still exist as references, but raw secret values cannot be safely stored
+- for production you should also override session, capability, and receipt signing keys, and set `COHORTVAULT_API_COOKIE_SECURE=true`
 
 ### Run migrations
 
@@ -144,79 +157,92 @@ pnpm dev:worker
 pnpm dev:web
 ```
 
-### Docker option
-
-```bash
-docker compose -f infra/docker/compose.yml up
-```
-
-The compose stack now waits for `postgres` to become healthy, then runs API migrations before marking `api` healthy. `web` and `worker` both wait on the API health check, so first boot can take a little longer than a plain container start. If the stack looks idle on first launch, check `docker compose -f infra/docker/compose.yml logs -f api worker` and wait for `GET /health` to pass.
-
-### Open the app
+Then open:
 
 - `http://localhost:3000/login`
 - `http://localhost:3000/workspaces`
 - `http://localhost:3000/workspaces/team-atlas`
 
-### Demo flow
+## Docker
 
-1. Go to `/login` and switch between `owner`, `builder`, and `reviewer`
-2. As `owner`, create or open a workspace
-3. Upload a document from `/workspaces/[workspaceId]/documents`
-4. Keep the worker running so the queued ingestion job completes
-5. Add or revoke secrets from `/workspaces/[workspaceId]/settings`
-6. Run Secure Run from `/workspaces/[workspaceId]/secure-run`
-7. Inspect the signed receipt v1 and review artifact; the UI will show either `lightweight signed runtime` or `tee-provider stub` as the current provider type
-8. Revoke a secret and run again to show the denial path
-
-For a narrated walkthrough and capture checklist, see [DEMO_SCRIPT.md](C:\Users\28119\Desktop\cc\cohortvault\docs\DEMO_SCRIPT.md) and [SCREENSHOT_SHOTLIST.md](C:\Users\28119\Desktop\cc\cohortvault\docs\SCREENSHOT_SHOTLIST.md).
-
-## Smoke Test
-
-Run the cross-platform smoke test:
+You can also run the local stack with Docker:
 
 ```bash
-python scripts/smoke_test.py
+docker compose -f infra/docker/compose.yml up
 ```
 
-The smoke test now runs only against a real Postgres instance.
-If `COHORTVAULT_API_OPENAI_API_KEY` is not set, the smoke test automatically patches LLM and embedding calls with stubs. All permission, revocation, worker, and audit checks still run against real Postgres.
+The compose setup:
 
-## API Tests
+- starts Postgres with `pgvector`
+- waits for Postgres health before migrating the API
+- exposes the web app on `3000`
+- exposes the API on `8000`
+- runs the worker against the same database
 
-Run the API test suite with:
+## Testing
+
+### Web build
+
+```bash
+pnpm --filter @cohortvault/web build
+```
+
+### API tests
 
 ```bash
 python -m pytest apps/api/tests -v
 ```
 
-Notes:
+Coverage includes:
 
-- API tests stub chat and embedding calls, so they do not require an OpenAI API key
-- API tests still require a reachable Postgres instance
-- If Postgres is unreachable, the suite will skip because SQLite is no longer supported
+- role permissions
+- builder and reviewer restrictions
+- signed receipt generation and verification
+- TEE stub receipt shape
+- secret revocation and expiry behavior
+- worker job processing and retry logic
 
-If you need to remove older generated workspaces from a shared Postgres branch:
+### End-to-end smoke test
 
 ```bash
-pnpm cleanup:demo
+python scripts/smoke_test.py
 ```
 
-This covers:
+The smoke test exercises:
 
+- session switching
 - workspace creation
 - member invite
 - secret creation and revocation
 - document upload
-- worker ingestion
-- reindex
-- actor switch
-- secure run success
-- secure run denial after revoke
+- ingestion and reindex
+- Secure Run success
+- receipt retrieval
+- denial after revoke
+- reviewer restrictions
 - audit retrieval
-- document delete
+- document deletion
+- workspace cleanup
 
-## Current Product Routes
+## Deployment
+
+For a public demo, the supported deployment shape is:
+
+- `apps/web` on Vercel
+- `apps/api` on a long-running Python host such as Render or Railway
+- `Postgres + pgvector` on Neon
+- `apps/worker` as a second long-running service
+
+Important production notes:
+
+- `Vercel only` is not enough for the current repo
+- the frontend defaults to `/backend` in production
+- `apps/web/next.config.ts` rewrites `/backend/*` to `COHORTVAULT_API_PROXY_TARGET`
+- this avoids cross-origin cookie issues for the demo-session flow
+
+See [README-DEPLOY.md](./README-DEPLOY.md) for the full public deployment guide.
+
+## Current Routes
 
 ```text
 /
@@ -231,13 +257,27 @@ This covers:
 /workspaces/[workspaceId]/review/[runId]
 ```
 
+## Useful Commands
+
+```bash
+pnpm dev
+pnpm dev:web
+pnpm dev:api
+pnpm dev:worker
+pnpm build
+pnpm cleanup:demo
+python -m pytest apps/api/tests -v
+python scripts/smoke_test.py
+```
+
 ## Read Next
 
-- [PRD](C:\Users\28119\Desktop\cc\cohortvault\docs\PRD.md)
-- [Architecture](C:\Users\28119\Desktop\cc\cohortvault\docs\ARCHITECTURE.md)
-- [Pages](C:\Users\28119\Desktop\cc\cohortvault\docs\PAGES.md)
-- [Submission Template](C:\Users\28119\Desktop\cc\cohortvault\docs\SUBMISSION_TEMPLATE.md)
-- [Demo Script](C:\Users\28119\Desktop\cc\cohortvault\docs\DEMO_SCRIPT.md)
-- [Screenshot Shotlist](C:\Users\28119\Desktop\cc\cohortvault\docs\SCREENSHOT_SHOTLIST.md)
-- [Submission Copy](C:\Users\28119\Desktop\cc\cohortvault\docs\SUBMISSION_COPY.md)
-- [Human Tasks](C:\Users\28119\Desktop\cc\cohortvault\docs\HUMAN_TASKS.md)
+- [Product Requirements](./docs/PRD.md)
+- [Architecture](./docs/ARCHITECTURE.md)
+- [Architecture Diagram](./docs/ARCHITECTURE_DIAGRAM.md)
+- [Pages](./docs/PAGES.md)
+- [Demo Script](./docs/DEMO_SCRIPT.md)
+- [Screenshot Shotlist](./docs/SCREENSHOT_SHOTLIST.md)
+- [Submission Template](./docs/SUBMISSION_TEMPLATE.md)
+- [Submission Copy](./docs/SUBMISSION_COPY.md)
+- [Human Tasks](./docs/HUMAN_TASKS.md)
