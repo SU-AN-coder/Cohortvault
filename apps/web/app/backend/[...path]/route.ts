@@ -57,7 +57,9 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
       cache: "no-store",
     });
 
-    return new Response(response.body, {
+    const payload = request.method === "HEAD" ? null : await response.arrayBuffer();
+
+    return new Response(payload, {
       status: response.status,
       statusText: response.statusText,
       headers: filterResponseHeaders(response.headers),
@@ -69,6 +71,7 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
 }
 
 export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
 
 export const GET = proxy;
 export const POST = proxy;
