@@ -20,7 +20,8 @@ import type {
 
 export const DEFAULT_WORKSPACE_REF = "team-atlas";
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
+const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_BASE_URL ?? (process.env.NODE_ENV === "development" ? "http://localhost:8000" : "/backend");
 
 async function readJson<T>(path: string, options?: RequestInit): Promise<T> {
   const headers = new Headers(options?.headers);
